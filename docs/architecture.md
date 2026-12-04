@@ -1,4 +1,4 @@
-# Stroex architecture (Phase 1)
+# StorByte architecture (Phase 1)
 
 ```text
 Tauri UI (React)
@@ -9,11 +9,7 @@ Rust core
   ├── metadata (SQLite)
   ├── filesystem (WinFsp)
   ├── blocks / cache / scheduler / prefetch
-  ├── export (.stroexlink)
+  ├── export (.storbytelink)
   └── providers::GoogleDriveProvider
           │
     Google Drive API (direct from PC)
-```
-
-Control plane (`services/api`) handles health, future auth/license/device only.
-It must never proxy file bytes.
