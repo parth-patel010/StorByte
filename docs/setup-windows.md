@@ -19,12 +19,14 @@ Install [VS 2022 Build Tools](https://visualstudio.microsoft.com/visual-cpp-buil
 1. Open [Google Cloud Console](https://console.cloud.google.com/).
 2. Create a project → APIs & Services → enable **Google Drive API**.
 3. Create OAuth client ID type **Desktop app**.
-4. Add authorized redirect URI: `http://127.0.0.1:17832/oauth/callback` (StorByte loopback).
+4. Add authorized redirect URI: `http://127.0.0.1:17832/oauth/callback` (StorByte loopback; optionally override via `STORBYTE_OAUTH_REDIRECT`).
 5. Copy client ID and secret into `apps/desktop/.env`:
 
 ```env
 GOOGLE_CLIENT_ID=your-id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=your-secret
+# Optional override (defaults to [http://127.0.0.1:17832/oauth/callback](http://127.0.0.1:17832/oauth/callback))
+# STORBYTE_OAUTH_REDIRECT=[http://127.0.0.1:17832/oauth/callback](http://127.0.0.1:17832/oauth/callback)
 ```
 
 Full steps: [google-oauth.md](google-oauth.md)

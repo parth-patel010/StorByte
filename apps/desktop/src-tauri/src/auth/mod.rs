@@ -131,9 +131,20 @@ pub async fn connect_google_oauth(cancel: Arc<AtomicBool>) -> Result<(String, To
 
     let (tx, rx) = mpsc::channel::<Result<(String, String)>>();
     let expected_state = state.clone();
+    let expected_path = if callback_path.is_empty() || callback_path == "/"{
+        "/oauth/callback".to_string()
+    } else {
+        callback_path.clone()
+    };
     let cancel_listener = cancel.clone();
     thread::spawn(move || {
-        if let Err(e) = listen_for_code(listener, &expected_state, tx.clone(), cancel_listener) {
+        if let Err(e) = listen_for_code(
+            listener,
+            &expected_state,
+            &expected_path,
+            tx.clone(),
+            cancel_listener,
+        ) {
             let _ = tx.send(Err(e));
         }
     });
@@ -192,6 +203,7 @@ pub async fn connect_google_oauth(cancel: Arc<AtomicBool>) -> Result<(String, To
 fn listen_for_code(
     listener: TcpListener,
     expected_state: &str,
+    expected_path: &str,
     tx: mpsc::Sender<Result<(String, String)>>,
     cancel: Arc<AtomicBool>,
 ) -> Result<()> {
@@ -246,7 +258,7 @@ fn listen_for_code(
         let path = first.split_whitespace().nth(1).unwrap_or("/");
 
         // Ignore favicon / noise — keep waiting for the real callback.
-        if !path.starts_with("/oauth/callback") {
+        if !path.starts_with(expected_path) {
             let body = "ok";
             let resp = format!(
                 "HTTP/1.1 204 No Content\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",

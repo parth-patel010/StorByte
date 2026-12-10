@@ -163,6 +163,12 @@ fn decode_obf_hex(hex: &str) -> Option<String> {
 }
 
 pub fn oauth_redirect() -> String {
-    std::env::var("Storbyte_OAUTH_REDIRECT")
-        .unwrap_or_else(|_| "http://127.0.0.1:17832/oauth/callback".into())
+    for key in ["STORBYTE_OAUTH_REDIRECT", "Storbyte_OAUTH_REDIRECT"] {
+        if let Ok(val) = std::env::var(key) {
+            if !val.trim().is_empty() {
+                return val;
+            }
+        }
+    }
+    "http://127.0.0.1:17832/oauth/callback".into()
 }
