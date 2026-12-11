@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import logoMark from "../assets/storbyte-logo-light.png";
 import * as api from "../services/api";
 import type { SyncProgress } from "../types";
@@ -32,33 +32,36 @@ export function IntroStepFetching({ onDone }: Props) {
   const pendingRef = useRef<SyncProgress | null>(null);
   const flushTimerRef = useRef<number | null>(null);
 
-  const paintProgress = (p: SyncProgress) => {
+  const paintProgress = useCallback((p: SyncProgress) => {
     const nextPercent = Math.min(100, Math.max(0, p.percent));
     // Never go backwards — only advance the bar.
     const mono = Math.max(maxPercentRef.current, nextPercent);
     maxPercentRef.current = mono;
     setPercent(mono);
-  };
+  }, []);
 
-  const scheduleProgress = (p: SyncProgress) => {
-    pendingRef.current = p;
-    const now = performance.now();
-    if (now - lastPaintRef.current >= 200) {
-      lastPaintRef.current = now;
-      paintProgress(p);
-      pendingRef.current = null;
-      return;
-    }
-    if (flushTimerRef.current !== null) return;
-    flushTimerRef.current = window.setTimeout(() => {
-      flushTimerRef.current = null;
-      if (pendingRef.current) {
-        lastPaintRef.current = performance.now();
-        paintProgress(pendingRef.current);
+  const scheduleProgress = useCallback(
+    (p: SyncProgress) => {
+      pendingRef.current = p;
+      const now = performance.now();
+      if (now - lastPaintRef.current >= 200) {
+        lastPaintRef.current = now;
+        paintProgress(p);
         pendingRef.current = null;
+        return;
       }
-    }, 200);
-  };
+      if (flushTimerRef.current !== null) return;
+      flushTimerRef.current = window.setTimeout(() => {
+        flushTimerRef.current = null;
+        if (pendingRef.current) {
+          lastPaintRef.current = performance.now();
+          paintProgress(pendingRef.current);
+          pendingRef.current = null;
+        }
+      }, 200);
+    },
+    [paintProgress],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -105,7 +108,7 @@ export function IntroStepFetching({ onDone }: Props) {
       }
       unlisten?.();
     };
-  }, [attempt]);
+  }, [attempt, paintProgress, scheduleProgress]);
 
   // Rotate status lines with a slide-up swap while sync is running.
   useEffect(() => {
