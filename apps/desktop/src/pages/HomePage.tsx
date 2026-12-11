@@ -392,12 +392,15 @@ export function HomePage({
   useEffect(() => {
     if (!syncing) {
       cacheRef.current.clear();
-      void loadDirectory(path, { force: true });
+      void loadDirectory(pathRef.current, { force: true });
     }
-  }, [syncing]);
+  }, [syncing, loadDirectory]);
+
+  const onRefreshQuotasRef = useRef(onRefreshQuotas);
+  onRefreshQuotasRef.current = onRefreshQuotas;
 
   useEffect(() => {
-    void onRefreshQuotas?.();
+    void onRefreshQuotasRef.current?.();
   }, []);
 
   useEffect(() => {
@@ -461,7 +464,7 @@ export function HomePage({
       disposed = true;
       unlisten?.();
     };
-  }, [accounts.length, loadDirectory]);
+  }, [connectedAccounts.length, loadDirectory]);
 
   useEffect(() => {
     if (searchTimer.current !== null) window.clearTimeout(searchTimer.current);

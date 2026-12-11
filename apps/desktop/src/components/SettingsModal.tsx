@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as api from "../services/api";
 import type { AccountInfo, AppSettings, UploadPlacement } from "../types";
@@ -139,7 +139,7 @@ function SettingsMenu<T extends string | number>({
   const menuRef = useRef<HTMLDivElement>(null);
   const label = options.find((o) => o.value === value)?.label ?? String(value);
 
-  const placeMenu = () => {
+  const placeMenu = useCallback(() => {
     const btn = btnRef.current;
     if (!btn) return;
     const r = btn.getBoundingClientRect();
@@ -156,7 +156,7 @@ function SettingsMenu<T extends string | number>({
       left,
       openUp,
     });
-  };
+  }, [maxHeight, menuWidth]);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -171,7 +171,7 @@ function SettingsMenu<T extends string | number>({
       window.removeEventListener("resize", onWin);
       window.removeEventListener("scroll", onWin, true);
     };
-  }, [open, maxHeight, menuWidth]);
+  }, [open, placeMenu]);
 
   useEffect(() => {
     if (!open) return;
