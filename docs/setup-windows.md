@@ -25,8 +25,8 @@ Install [VS 2022 Build Tools](https://visualstudio.microsoft.com/visual-cpp-buil
 ```env
 GOOGLE_CLIENT_ID=your-id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=your-secret
-# Optional override (defaults to [http://127.0.0.1:17832/oauth/callback](http://127.0.0.1:17832/oauth/callback))
-# STORBYTE_OAUTH_REDIRECT=[http://127.0.0.1:17832/oauth/callback](http://127.0.0.1:17832/oauth/callback)
+# Optional override (defaults to http://127.0.0.1:17832/oauth/callback)
+# STORBYTE_OAUTH_REDIRECT=http://127.0.0.1:17832/oauth/callback
 ```
 
 Full steps: [google-oauth.md](google-oauth.md)
