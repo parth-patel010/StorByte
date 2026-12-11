@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useSearchParams } from "react-router-dom";
+import { fileTypeLabel, sortFileList, type FileSort, type FileSortColumn } from "../lib/fileListSort";
 import * as api from "../services/api";
 import type { AccountInfo, DriveStatus, FilePreview, NodeInfo, SyncProgress } from "../types";
 
@@ -21,6 +22,13 @@ type Props = {
 };
 
 type ViewMode = "list" | "grid";
+
+const SORT_COLUMNS = [
+  { key: "name", label: "Name" },
+  { key: "modified", label: "Date modified" },
+  { key: "type", label: "Type" },
+  { key: "size", label: "Size" },
+] as const;
 
 const EMPTY_FOLDER_SRC = "/intro/Homepage/empty_folder.png";
 
@@ -44,20 +52,6 @@ function formatModified(iso: string | null | undefined) {
   const pad = (n: number) => String(n).padStart(2, "0");
   // Local timezone from Drive's UTC modifiedTime
   return `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function fileTypeLabel(node: NodeInfo) {
-  if (node.is_directory) return "File folder";
-  const mime = node.mime_type ?? "";
-  if (mime.includes("image")) return "Image";
-  if (mime.includes("video")) return "Video";
-  if (mime.includes("audio")) return "Audio";
-  if (mime.includes("pdf")) return "PDF";
-  if (mime.includes("zip") || mime.includes("compressed")) return "Compressed folder";
-  if (mime.includes("spreadsheet") || mime.includes("excel")) return "Spreadsheet";
-  if (mime.includes("document") || mime.includes("word")) return "Document";
-  const ext = node.name.includes(".") ? node.name.split(".").pop()?.toUpperCase() : null;
-  return ext ? `${ext} File` : "File";
 }
 
 function isImageNode(node: NodeInfo) {
@@ -259,6 +253,7 @@ export function HomePage({
   const [path, setPath] = useState("\\");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [view, setView] = useState<ViewMode>("list");
+  const [sort, setSort] = useState<FileSort | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadingDir, setLoadingDir] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(false);
@@ -495,8 +490,19 @@ export function HomePage({
 
   const crumbs = path === "\\" ? [] : path.split("\\").filter(Boolean);
   const displayNodes = searchResults ?? nodes;
+  const listNodes = useMemo(
+    () => sort ? sortFileList(displayNodes, sort) : displayNodes,
+    [displayNodes, sort],
+  );
   const isSearching = search.trim().length > 0;
   const isEmpty = displayNodes.length === 0 && !syncing && !loadingDir && !searching && !fetchingFolder;
+
+  const changeSort = (column: FileSortColumn) => {
+    setSort((current) => ({
+      column,
+      direction: current?.column === column && current.direction === "ascending" ? "descending" : "ascending",
+    }));
+  };
 
   const closePreview = () => {
     setPreview(null);
@@ -870,14 +876,29 @@ export function HomePage({
           ) : view === "list" ? (
             <div className="home-anim file-list-panel relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#e8e8ea] bg-white">
               <div className="grid shrink-0 grid-cols-[minmax(0,2.2fr)_1.1fr_0.9fr_0.7fr_24px] gap-2 border-b border-[#ececee] px-4 py-2.5 text-[12px] font-medium text-[#8a8a8e]">
-                <span className="border-r border-[#ececee] pr-2">Name</span>
-                <span className="border-r border-[#ececee] pr-2">Date modified</span>
-                <span className="border-r border-[#ececee] pr-2">Type</span>
-                <span className="border-r border-[#ececee] pr-2">Size</span>
+                {SORT_COLUMNS.map(({ key, label }) => {
+                  const direction = sort?.column === key ? sort.direction : null;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={direction !== null}
+                      aria-describedby={direction ? "file-list-sort-status" : undefined}
+                      onClick={() => changeSort(key)}
+                      className="flex min-w-0 items-center gap-1 border-r border-[#ececee] pr-2 text-left hover:text-[#333] aria-pressed:text-[#333] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#555]"
+                    >
+                      <span className="truncate">{label}</span>
+                      {direction && <span aria-hidden>{direction === "ascending" ? "↑" : "↓"}</span>}
+                    </button>
+                  );
+                })}
                 <span aria-hidden />
               </div>
+              <p id="file-list-sort-status" role="status" className="sr-only">
+                {sort && `Sorted by ${SORT_COLUMNS.find(({ key }) => key === sort.column)?.label}, ${sort.direction}.`}
+              </p>
               <ul className="file-list-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-1 pb-12">
-                {displayNodes.map((node, i) => {
+                {listNodes.map((node, i) => {
                   const selected = selectedId === node.id;
                   const email = accountEmailById.get(node.account_id) ?? "Unknown account";
                   return (
