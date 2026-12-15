@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useSearchParams } from "react-router-dom";
 import { fileTypeLabel, sortFileList, type FileSort, type FileSortColumn } from "../lib/fileListSort";
+import { createImagePreviewController } from "../lib/imagePreview";
 import * as api from "../services/api";
 import type { AccountInfo, DriveStatus, FilePreview, NodeInfo, SyncProgress } from "../types";
 
@@ -272,6 +273,10 @@ export function HomePage({
   const pathRef = useRef(path);
   const searchTimer = useRef<number | null>(null);
   const fetchHintTimer = useRef<number | null>(null);
+  const previewControllerRef = useRef<ReturnType<typeof createImagePreviewController> | null>(null);
+  if (!previewControllerRef.current) {
+    previewControllerRef.current = createImagePreviewController();
+  }
   pathRef.current = path;
 
   const connectedAccounts = useMemo(
@@ -281,11 +286,13 @@ export function HomePage({
 
   useEffect(() => {
     if (connectedAccounts.length === 0) {
+      previewControllerRef.current?.cancel();
       cacheRef.current.clear();
       setNodes([]);
       setPath("\\");
       setSelectedId(null);
       setPreview(null);
+      setPreviewBusy(false);
       setLoadError(null);
       setAccountsOpen(false);
     }
@@ -488,6 +495,12 @@ export function HomePage({
     };
   }, [previewUrl]);
 
+  useEffect(() => {
+    return () => {
+      previewControllerRef.current?.cancel();
+    };
+  }, []);
+
   const crumbs = path === "\\" ? [] : path.split("\\").filter(Boolean);
   const displayNodes = searchResults ?? nodes;
   const listNodes = useMemo(
@@ -505,6 +518,7 @@ export function HomePage({
   };
 
   const closePreview = () => {
+    previewControllerRef.current?.cancel();
     setPreview(null);
     setPreviewBusy(false);
     setPreviewUrl((prev) => {
@@ -534,20 +548,23 @@ export function HomePage({
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
-    setPreview(null);
-    setPreviewBusy(true);
-    try {
-      const data = await api.readFilePreview(node.virtual_path);
-      const bin = Uint8Array.from(atob(data.data_base64), (c) => c.charCodeAt(0));
-      const blob = new Blob([bin], { type: data.mime_type || "image/*" });
-      const url = URL.createObjectURL(blob);
-      setPreview(data);
-      setPreviewUrl(url);
-    } catch (e) {
-      setLoadError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setPreviewBusy(false);
-    }
+    await previewControllerRef.current?.load(node.virtual_path, {
+      readFilePreview: (virtualPath) => api.readFilePreview(virtualPath),
+      onStart: () => {
+        setPreview(null);
+        setPreviewBusy(true);
+      },
+      onSuccess: (data, url) => {
+        setPreview(data);
+        setPreviewUrl(url);
+      },
+      onError: (e) => {
+        setLoadError(e instanceof Error ? e.message : String(e));
+      },
+      onSettled: () => {
+        setPreviewBusy(false);
+      },
+    });
   };
 
   const openNode = (node: NodeInfo) => {
