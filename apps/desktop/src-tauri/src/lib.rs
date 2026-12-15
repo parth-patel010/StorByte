@@ -276,6 +276,8 @@ pub fn run() {
             commands::read_file_preview,
             commands::create_storbyte_link_desktop,
             commands::mount_drive,
+            commands::get_preview_stream_url,
+            commands::open_in_mounted_drive,
             commands::resolve_upload_account,
             commands::cancel_upload_account_pick,
             commands::upload_local_paths,

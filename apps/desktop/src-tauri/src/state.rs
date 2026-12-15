@@ -756,6 +756,44 @@ impl AppState {
             on_disk_bytes: 0,
         })
     }
+    pub fn create_preview_stream(
+        &self,
+        virtual_path: &str,
+    ) -> Result<crate::preview_stream::PreviewStreamTarget> {
+        let path = metadata::normalize_virtual_path(virtual_path);
+        let node = self
+            .db
+            .get_node_by_path(&path)?
+            .ok_or_else(|| anyhow!("File not found: {path}"))?;
+        if node.is_directory {
+            return Err(anyhow!("Cannot preview a folder"));
+        }
+        crate::preview_stream::register_stream_node(self.fs_shared(), node)
+    }
+
+    pub fn open_in_mounted_drive(&self, virtual_path: &str) -> Result<String> {
+        let path = metadata::normalize_virtual_path(virtual_path);
+        let status = self.mount.status();
+        let letter = status
+            .drive_letter
+            .trim()
+            .trim_end_matches(':')
+            .trim_end_matches('\\');
+        if status.mounted && !letter.is_empty() {
+            let rel = path.trim_start_matches('\\');
+            let mounted_path = if rel.is_empty() {
+                format!("{letter}:\\")
+            } else {
+                format!("{letter}:\\{rel}")
+            };
+            open::that(&mounted_path)
+                .map_err(|e| anyhow!("Failed to open {mounted_path} on mounted drive: {e}"))?;
+            return Ok(mounted_path);
+        }
+        Err(anyhow!(
+            "Mounted drive is not active. Mount your Storbyte drive first to open this file externally."
+        ))
+    }
 
     pub fn create_link_to_desktop(&self, virtual_path: &str) -> Result<String> {
         let desktop = directories::UserDirs::new()
