@@ -1,2 +1,2 @@
-# Enable gen_random_uuid
+-- Enable gen_random_uuid
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
