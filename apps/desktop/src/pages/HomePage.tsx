@@ -5,6 +5,15 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useSearchParams } from "react-router-dom";
 import { fileTypeLabel, sortFileList, type FileSort, type FileSortColumn } from "../lib/fileListSort";
 import { createImagePreviewController } from "../lib/imagePreview";
+import {
+  DEFAULT_SEARCH_FILTERS,
+  SEARCH_FILE_TYPE_OPTIONS,
+  describeActiveSearchFilters,
+  filterSearchResults,
+  hasActiveSearchFilters,
+  type SearchFileTypeFilter,
+  type SearchFilters,
+} from "../lib/searchFilters";
 import * as api from "../services/api";
 import type { AccountInfo, DriveStatus, FilePreview, NodeInfo, SyncProgress } from "../types";
 
@@ -261,6 +270,7 @@ export function HomePage({
   const [search, setSearch] = useState("");
   const [searchResults, setSearchResults] = useState<NodeInfo[] | null>(null);
   const [searching, setSearching] = useState(false);
+  const [searchFilters, setSearchFilters] = useState<SearchFilters>(DEFAULT_SEARCH_FILTERS);
   const [fetchingFolder, setFetchingFolder] = useState(false);
   const [showFetching, setShowFetching] = useState(false);
   const [preview, setPreview] = useState<FilePreview | null>(null);
@@ -502,12 +512,22 @@ export function HomePage({
   }, []);
 
   const crumbs = path === "\\" ? [] : path.split("\\").filter(Boolean);
-  const displayNodes = searchResults ?? nodes;
+  const isSearching = search.trim().length > 0;
+  const rawDisplayNodes = searchResults ?? nodes;
+  const filtersActive = isSearching && hasActiveSearchFilters(searchFilters);
+  const displayNodes = useMemo(
+    () => (isSearching ? filterSearchResults(rawDisplayNodes, searchFilters) : rawDisplayNodes),
+    [isSearching, rawDisplayNodes, searchFilters],
+  );
   const listNodes = useMemo(
     () => sort ? sortFileList(displayNodes, sort) : displayNodes,
     [displayNodes, sort],
   );
-  const isSearching = search.trim().length > 0;
+  const activeFilterLabels = useMemo(
+    () => (filtersActive ? describeActiveSearchFilters(searchFilters, connectedAccounts) : []),
+    [connectedAccounts, filtersActive, searchFilters],
+  );
+  const clearSearchFilters = () => setSearchFilters(DEFAULT_SEARCH_FILTERS);
   const isEmpty = displayNodes.length === 0 && !syncing && !loadingDir && !searching && !fetchingFolder;
 
   const changeSort = (column: FileSortColumn) => {
@@ -836,6 +856,98 @@ export function HomePage({
           </div>
         </div>
 
+        {isSearching && (
+          <div
+            role="region"
+            aria-label="Search filters"
+            className="mt-3 flex flex-wrap items-center gap-2.5 rounded-xl border border-[#ececee] bg-[#fafafa] px-3 py-2 text-[12px] text-[#444]"
+          >
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="search-filter-account" className="font-medium text-[#666]">
+                Account
+              </label>
+              <select
+                id="search-filter-account"
+                aria-label="Filter search results by account"
+                value={searchFilters.accountId}
+                onChange={(e) =>
+                  setSearchFilters((prev) => ({ ...prev, accountId: e.target.value }))
+                }
+                className="h-7 rounded-lg border border-[#e4e4e7] bg-white px-2 text-[12px] text-[#222] outline-none focus-visible:ring-2 focus-visible:ring-[#555]/30"
+              >
+                <option value="all">All accounts</option>
+                {connectedAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.email}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="search-filter-type" className="font-medium text-[#666]">
+                Type
+              </label>
+              <select
+                id="search-filter-type"
+                aria-label="Filter search results by file type"
+                value={searchFilters.fileType}
+                onChange={(e) =>
+                  setSearchFilters((prev) => ({
+                    ...prev,
+                    fileType: e.target.value as SearchFileTypeFilter,
+                  }))
+                }
+                className="h-7 rounded-lg border border-[#e4e4e7] bg-white px-2 text-[12px] text-[#222] outline-none focus-visible:ring-2 focus-visible:ring-[#555]/30"
+              >
+                {SEARCH_FILE_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {searchFilters.fileType !== "all" && searchFilters.fileType !== "folders" && (
+              <label
+                htmlFor="search-filter-include-folders"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#e4e4e7] bg-white px-2.5 py-1 text-[12px] text-[#333] focus-within:ring-2 focus-within:ring-[#555]/30"
+              >
+                <input
+                  id="search-filter-include-folders"
+                  type="checkbox"
+                  checked={searchFilters.includeFolders}
+                  onChange={(e) =>
+                    setSearchFilters((prev) => ({ ...prev, includeFolders: e.target.checked }))
+                  }
+                  className="h-3.5 w-3.5 accent-black"
+                />
+                <span>Include folders</span>
+              </label>
+            )}
+
+            {filtersActive && (
+              <div className="ml-auto flex flex-wrap items-center gap-1.5" role="status" aria-live="polite">
+                {activeFilterLabels.map((label) => (
+                  <span
+                    key={label}
+                    className="rounded-full bg-[#ececee] px-2.5 py-0.5 text-[11px] font-medium text-[#333]"
+                  >
+                    {label}
+                  </span>
+                ))}
+                <button
+                  type="button"
+                  onClick={clearSearchFilters}
+                  className="rounded-full border border-[#e4e4e7] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#222] transition hover:bg-[#f0f0f2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#555]"
+                >
+                  Clear filters
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {crumbs.length > 0 && (
           <div className="mt-4 flex flex-wrap items-center gap-1 text-[12px] text-[#8a8a8e]">
             <button type="button" className="hover:text-[#111]" onClick={() => setPath("\\")}>
@@ -873,11 +985,22 @@ export function HomePage({
               </p>
               <p className="mt-2 max-w-sm text-[13px] text-[#8a8a8e]">
                 {isSearching
-                  ? `Nothing matched “${search.trim()}”. Try another name.`
+                  ? filtersActive && rawDisplayNodes.length > 0
+                    ? `No results for “${search.trim()}” match the active filters.`
+                    : `Nothing matched “${search.trim()}”. Try another name.`
                   : uploading
                     ? "Uploading to Google Drive…"
                     : "Drag files or folders here to upload, or import an account."}
               </p>
+              {isSearching && filtersActive && (
+                <button
+                  type="button"
+                  onClick={clearSearchFilters}
+                  className="mt-4 inline-flex h-9 items-center justify-center rounded-full border border-[#e4e4e7] bg-white px-4 text-[13px] font-medium text-[#333] transition hover:bg-[#f7f7f8] active:scale-[0.96] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#555]"
+                >
+                  Clear filters
+                </button>
+              )}
               {!isSearching && (
                 <button
                   type="button"
