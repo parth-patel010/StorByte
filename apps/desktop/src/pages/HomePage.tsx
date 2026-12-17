@@ -7,6 +7,7 @@ import { fileTypeLabel, sortFileList, type FileSort, type FileSortColumn } from 
 import { createImagePreviewController } from "../lib/imagePreview";
 import * as api from "../services/api";
 import type { AccountInfo, DriveStatus, FilePreview, NodeInfo, SyncProgress } from "../types";
+import { createLatestRequestGuard } from "../lib/latestRequest";
 
 type Props = {
   drive: DriveStatus;
@@ -272,6 +273,7 @@ export function HomePage({
   const cacheRef = useRef<Map<string, NodeInfo[]>>(new Map());
   const pathRef = useRef(path);
   const searchTimer = useRef<number | null>(null);
+  const searchRequestGuard = useRef(createLatestRequestGuard());
   const fetchHintTimer = useRef<number | null>(null);
   const previewControllerRef = useRef<ReturnType<typeof createImagePreviewController> | null>(null);
   if (!previewControllerRef.current) {
@@ -469,23 +471,54 @@ export function HomePage({
   }, [connectedAccounts.length, loadDirectory]);
 
   useEffect(() => {
-    if (searchTimer.current !== null) window.clearTimeout(searchTimer.current);
+    const requestGuard = searchRequestGuard.current;
+
+    if (searchTimer.current !== null) {
+      window.clearTimeout(searchTimer.current);
+      searchTimer.current = null;
+    }
+
+    const requestId = requestGuard.next();
     const q = search.trim();
+
     if (!q) {
       setSearchResults(null);
       setSearching(false);
-      return;
+
+      return () => {
+        requestGuard.invalidate();
+      };
     }
+
     setSearching(true);
+
     searchTimer.current = window.setTimeout(() => {
       void api
         .searchNodes(q)
-        .then((rows) => setSearchResults(rows))
-        .catch(() => setSearchResults([]))
-        .finally(() => setSearching(false));
+        .then((rows) => {
+          if (requestGuard.isCurrent(requestId)) {
+            setSearchResults(rows);
+          }
+        })
+        .catch(() => {
+          if (requestGuard.isCurrent(requestId)) {
+            setSearchResults([]);
+          }
+        })
+        .finally(() => {
+          if (requestGuard.isCurrent(requestId)) {
+            setSearching(false);
+          }
+        });
     }, 180);
+
     return () => {
-      if (searchTimer.current !== null) window.clearTimeout(searchTimer.current);
+      if (searchTimer.current !== null) {
+        window.clearTimeout(searchTimer.current);
+        searchTimer.current = null;
+      }
+
+      requestGuard.invalidate();
     };
   }, [search]);
 
