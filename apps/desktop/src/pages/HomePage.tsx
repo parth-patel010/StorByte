@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useSearchParams } from "react-router-dom";
 import { fileTypeLabel, sortFileList, type FileSort, type FileSortColumn } from "../lib/fileListSort";
-import { buildMountedDrivePath, classifyPreviewKind, type PreviewKind } from "../lib/previewMedia";
+import { createImagePreviewController } from "../lib/imagePreview";
 import * as api from "../services/api";
 import type { AccountInfo, DriveStatus, FilePreview, NodeInfo, PreviewStreamTarget, SyncProgress } from "../types";
 
@@ -269,6 +269,10 @@ export function HomePage({
   const pathRef = useRef(path);
   const searchTimer = useRef<number | null>(null);
   const fetchHintTimer = useRef<number | null>(null);
+  const previewControllerRef = useRef<ReturnType<typeof createImagePreviewController> | null>(null);
+  if (!previewControllerRef.current) {
+    previewControllerRef.current = createImagePreviewController();
+  }
   pathRef.current = path;
 
   const connectedAccounts = useMemo(
@@ -278,6 +282,7 @@ export function HomePage({
 
   useEffect(() => {
     if (connectedAccounts.length === 0) {
+      previewControllerRef.current?.cancel();
       cacheRef.current.clear();
       setNodes([]);
       setPath("\\");
@@ -285,8 +290,7 @@ export function HomePage({
       setPreviewNode(null);
       setPreviewKind(null);
       setPreview(null);
-      setStreamTarget(null);
-      setPreviewError(null);
+      setPreviewBusy(false);
       setLoadError(null);
       setAccountsOpen(false);
     }
@@ -489,6 +493,12 @@ export function HomePage({
     };
   }, [previewUrl]);
 
+  useEffect(() => {
+    return () => {
+      previewControllerRef.current?.cancel();
+    };
+  }, []);
+
   const crumbs = path === "\\" ? [] : path.split("\\").filter(Boolean);
   const displayNodes = searchResults ?? nodes;
   const listNodes = useMemo(
@@ -506,8 +516,7 @@ export function HomePage({
   };
 
   const closePreview = () => {
-    setPreviewNode(null);
-    setPreviewKind(null);
+    previewControllerRef.current?.cancel();
     setPreview(null);
     setStreamTarget(null);
     setPreviewError(null);
@@ -555,33 +564,23 @@ export function HomePage({
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
-    setPreview(null);
-    setStreamTarget(null);
-    setPreviewError(null);
-
-    if (kind === "unsupported") {
-      setPreviewBusy(false);
-      return;
-    }
-
-    setPreviewBusy(true);
-    try {
-      if (kind === "image") {
-        const data = await api.readFilePreview(node.virtual_path);
-        const bin = Uint8Array.from(atob(data.data_base64), (c) => c.charCodeAt(0));
-        const blob = new Blob([bin], { type: data.mime_type || "image/*" });
-        const url = URL.createObjectURL(blob);
+    await previewControllerRef.current?.load(node.virtual_path, {
+      readFilePreview: (virtualPath) => api.readFilePreview(virtualPath),
+      onStart: () => {
+        setPreview(null);
+        setPreviewBusy(true);
+      },
+      onSuccess: (data, url) => {
         setPreview(data);
         setPreviewUrl(url);
-      } else {
-        const target = await api.getPreviewStreamUrl(node.virtual_path);
-        setStreamTarget(target);
-      }
-    } catch (e) {
-      setPreviewError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setPreviewBusy(false);
-    }
+      },
+      onError: (e) => {
+        setLoadError(e instanceof Error ? e.message : String(e));
+      },
+      onSettled: () => {
+        setPreviewBusy(false);
+      },
+    });
   };
 
   const openNode = (node: NodeInfo) => {

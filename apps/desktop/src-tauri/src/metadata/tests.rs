@@ -1,5 +1,8 @@
-use super::{AccountRow, MetadataDb};
+use super::{sync_account_flat_build, AccountRow, MetadataDb};
+use crate::providers::RemoteEntry;
 use anyhow::Result;
+use std::collections::HashMap;
+use std::time::Instant;
 
 const ACCOUNT_ID: &str = "account-a";
 
@@ -188,5 +191,82 @@ fn deleting_a_directory_removes_its_descendants_without_removing_siblings() -> R
         untouched
     );
     assert_eq!(db.list_accounts()?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn flat_sync_flushes_before_children_cross_batch_boundary() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let db = MetadataDb::open(&temp.path().join("metadata.sqlite"))?;
+    db.upsert_account(&account())?;
+    let root_id = db.ensure_root(ACCOUNT_ID)?;
+
+    let mut entries = HashMap::new();
+    entries.insert(
+        "folder".into(),
+        RemoteEntry {
+            id: "folder".into(),
+            name: "Documents".into(),
+            is_directory: true,
+            size: 0,
+            mime_type: Some("application/vnd.google-apps.folder".into()),
+            modified_time: None,
+            md5: None,
+            parents: vec![],
+        },
+    );
+    for index in 0..999 {
+        let id = format!("root-file-{index}");
+        entries.insert(
+            id.clone(),
+            RemoteEntry {
+                id,
+                name: format!("root-file-{index}.txt"),
+                is_directory: false,
+                size: 4,
+                mime_type: Some("text/plain".into()),
+                modified_time: None,
+                md5: None,
+                parents: vec![],
+            },
+        );
+    }
+    entries.insert(
+        "file".into(),
+        RemoteEntry {
+            id: "file".into(),
+            name: "report.txt".into(),
+            is_directory: false,
+            size: 12,
+            mime_type: Some("text/plain".into()),
+            modified_time: None,
+            md5: None,
+            parents: vec!["folder".into()],
+        },
+    );
+
+    sync_account_flat_build(
+        &db,
+        ACCOUNT_ID,
+        0,
+        1,
+        "initial",
+        root_id,
+        entries,
+        HashMap::new(),
+        Instant::now(),
+        &mut |_| {},
+    )?;
+
+    let folder = db
+        .get_node_by_remote(ACCOUNT_ID, "folder")?
+        .expect("folder should be indexed");
+    let file = db
+        .get_node_by_remote(ACCOUNT_ID, "file")?
+        .expect("file should be indexed");
+    assert_eq!(folder.parent_id, Some(root_id));
+    assert_eq!(file.parent_id, Some(folder.id));
+    assert_eq!(file.virtual_path, r"\Documents\report.txt");
+    assert_eq!(db.list_children(r"\Documents")?.len(), 1);
     Ok(())
 }

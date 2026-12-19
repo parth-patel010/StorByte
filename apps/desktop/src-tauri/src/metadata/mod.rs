@@ -1288,6 +1288,7 @@ fn sync_account_flat_build(
     remote_to_local.insert("root".into(), (root_id, "\\".into()));
 
     let mut batch: Vec<PendingNode> = Vec::with_capacity(1000);
+    let mut batch_remote_ids = std::collections::HashSet::with_capacity(1000);
     let mut items_indexed: u64 = 0;
     let mut last_emit = Instant::now() - std::time::Duration::from_secs(1);
 
@@ -1295,26 +1296,15 @@ fn sync_account_flat_build(
         let Some(entry) = by_id.get(&remote_id) else {
             continue;
         };
-        let parent_row_id = entry
+
+        // A child must not share a batch with its parent. The local row ID is
+        // not available until the batch transaction commits, so defer the
+        // child until its parent's row has been published below.
+        let parent_in_batch = entry
             .parents
             .iter()
-            .find_map(|p| remote_to_local.get(p).map(|(id, _)| *id))
-            .unwrap_or(root_id);
-
-        batch.push(PendingNode {
-            parent_id: Some(parent_row_id),
-            name: entry.name.clone(),
-            virtual_path: vpath,
-            is_directory: entry.is_directory,
-            size: entry.size as i64,
-            mime_type: entry.mime_type.clone(),
-            remote_id: entry.id.clone(),
-            account_id: account_id.to_string(),
-            modified_at: entry.modified_time.clone(),
-            etag: entry.md5.clone(),
-        });
-
-        if batch.len() >= 1000 {
+            .any(|parent| batch_remote_ids.contains(parent));
+        if batch.len() >= 1000 || parent_in_batch {
             let remotes: Vec<String> = batch.iter().map(|b| b.remote_id.clone()).collect();
             let results = db.insert_nodes_batch_fast(&batch)?;
             items_indexed += results.len() as u64;
@@ -1322,6 +1312,7 @@ fn sync_account_flat_build(
                 remote_to_local.insert(remote, (local_id, path));
             }
             batch.clear();
+            batch_remote_ids.clear();
 
             if last_emit.elapsed().as_millis() >= 200 {
                 last_emit = Instant::now();
@@ -1343,6 +1334,26 @@ fn sync_account_flat_build(
                 });
             }
         }
+
+        let parent_row_id = entry
+            .parents
+            .iter()
+            .find_map(|p| remote_to_local.get(p).map(|(id, _)| *id))
+            .unwrap_or(root_id);
+
+        batch.push(PendingNode {
+            parent_id: Some(parent_row_id),
+            name: entry.name.clone(),
+            virtual_path: vpath,
+            is_directory: entry.is_directory,
+            size: entry.size as i64,
+            mime_type: entry.mime_type.clone(),
+            remote_id: entry.id.clone(),
+            account_id: account_id.to_string(),
+            modified_at: entry.modified_time.clone(),
+            etag: entry.md5.clone(),
+        });
+        batch_remote_ids.insert(entry.id.clone());
     }
 
     if !batch.is_empty() {
