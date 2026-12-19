@@ -6,7 +6,7 @@ import { useSearchParams } from "react-router-dom";
 import { fileTypeLabel, sortFileList, type FileSort, type FileSortColumn } from "../lib/fileListSort";
 import { createImagePreviewController } from "../lib/imagePreview";
 import * as api from "../services/api";
-import type { AccountInfo, DriveStatus, FilePreview, NodeInfo, SyncProgress } from "../types";
+import type { AccountInfo, DriveStatus, FilePreview, NodeInfo, PreviewStreamTarget, SyncProgress } from "../types";
 
 type Props = {
   drive: DriveStatus;
@@ -55,15 +55,6 @@ function formatModified(iso: string | null | undefined) {
   return `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function isImageNode(node: NodeInfo) {
-  if (node.is_directory) return false;
-  const mime = (node.mime_type ?? "").toLowerCase();
-  if (mime.startsWith("image/")) return true;
-  const n = node.name.toLowerCase();
-  return [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".heic", ".avif"].some((ext) =>
-    n.endsWith(ext),
-  );
-}
 
 function FileIcon({ folder }: { folder: boolean }) {
   if (folder) {
@@ -263,8 +254,13 @@ export function HomePage({
   const [searching, setSearching] = useState(false);
   const [fetchingFolder, setFetchingFolder] = useState(false);
   const [showFetching, setShowFetching] = useState(false);
+  const [previewNode, setPreviewNode] = useState<NodeInfo | null>(null);
+  const [previewKind, setPreviewKind] = useState<PreviewKind | null>(null);
   const [preview, setPreview] = useState<FilePreview | null>(null);
+  const [streamTarget, setStreamTarget] = useState<PreviewStreamTarget | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [openingMounted, setOpeningMounted] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -291,6 +287,8 @@ export function HomePage({
       setNodes([]);
       setPath("\\");
       setSelectedId(null);
+      setPreviewNode(null);
+      setPreviewKind(null);
       setPreview(null);
       setPreviewBusy(false);
       setLoadError(null);
@@ -520,6 +518,8 @@ export function HomePage({
   const closePreview = () => {
     previewControllerRef.current?.cancel();
     setPreview(null);
+    setStreamTarget(null);
+    setPreviewError(null);
     setPreviewBusy(false);
     setPreviewUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
@@ -542,8 +542,24 @@ export function HomePage({
     }
   };
 
-  const openImagePreview = async (node: NodeInfo) => {
+  const handleOpenInMountedDrive = async (targetNode: NodeInfo) => {
+    setOpeningMounted(true);
+    try {
+      await api.openInMountedDrive(targetNode.virtual_path);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setPreviewError(msg);
+      setLoadError(msg);
+    } finally {
+      setOpeningMounted(false);
+    }
+  };
+
+  const openFilePreview = async (node: NodeInfo) => {
+    const kind = classifyPreviewKind(node);
     setSelectedId(node.id);
+    setPreviewNode(node);
+    setPreviewKind(kind);
     setPreviewUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
       return null;
@@ -586,9 +602,7 @@ export function HomePage({
       void loadDirectory(next);
       return;
     }
-    if (isImageNode(node)) {
-      void openImagePreview(node);
-    }
+    void openFilePreview(node);
   };
 
   const prefetchNode = (node: NodeInfo) => {
@@ -928,7 +942,7 @@ export function HomePage({
                         type="button"
                         onClick={() => {
                           setSelectedId(node.id);
-                          if (node.is_directory || isImageNode(node)) openNode(node);
+                          if (node.is_directory || classifyPreviewKind(node) !== "unsupported") openNode(node);
                         }}
                         onDoubleClick={() => openNode(node)}
                         onMouseEnter={() => prefetchNode(node)}
@@ -977,7 +991,7 @@ export function HomePage({
                       type="button"
                       onClick={() => {
                         setSelectedId(node.id);
-                        if (node.is_directory || isImageNode(node)) openNode(node);
+                        if (node.is_directory || classifyPreviewKind(node) !== "unsupported") openNode(node);
                       }}
                       onMouseEnter={() => prefetchNode(node)}
                       onDoubleClick={() => openNode(node)}
@@ -1007,33 +1021,51 @@ export function HomePage({
         </div>
       </div>
 
-      {(preview || previewBusy) && (
+      {(previewNode || preview || streamTarget || previewBusy) && (
         <div
           className="accounts-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6 backdrop-blur-md"
           onClick={closePreview}
         >
           <div
-            className="accounts-panel flex max-h-[min(860px,92vh)] w-full max-w-3xl flex-col overflow-hidden rounded-[1.25rem] border border-[#e4e4e4] bg-white shadow-[0_24px_80px_rgba(0,0,0,0.18)]"
+            className="accounts-panel flex max-h-[min(880px,92vh)] w-full max-w-4xl flex-col overflow-hidden rounded-[1.25rem] border border-[#e4e4e4] bg-white shadow-[0_24px_80px_rgba(0,0,0,0.18)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4 border-b border-[#ececec] px-6 py-4">
               <div className="min-w-0">
                 <h2 className="truncate text-[18px] font-semibold text-[#1a1a1a]">
-                  {preview?.name || "Opening image…"}
+                  {previewNode?.name || preview?.name || streamTarget?.name || "Opening preview…"}
                 </h2>
                 <p className="mt-1 text-[13px] text-[#8a8a8a]">
                   {preview
                     ? `${formatBytes(preview.size)} logical · On disk: ${preview.on_disk_bytes} bytes · streamed by Storbyte`
-                    : "Streaming preview…"}
+                    : streamTarget
+                      ? `${formatBytes(streamTarget.size)} · On disk: ${streamTarget.on_disk_bytes} bytes · HTTP range-streamed`
+                      : previewNode
+                        ? `${formatBytes(previewNode.size)} · ${previewNode.mime_type || fileTypeLabel(previewNode)}`
+                        : "Preparing stream…"}
                 </p>
-                {preview && (
+                {previewNode && (
                   <p className="mt-0.5 truncate text-[12px] text-[#aaa]">
-                    {accountEmailById.get(preview.account_id) ?? preview.account_id}
-                    {preview.truncated ? " · preview truncated" : ""}
+                    {accountEmailById.get(previewNode.account_id) ?? previewNode.account_id}
+                    {preview?.truncated ? " · preview truncated" : ""}
                   </p>
                 )}
               </div>
               <div className="flex shrink-0 items-center gap-2">
+                {previewNode && (
+                  <button
+                    type="button"
+                    disabled={openingMounted}
+                    onClick={() => void handleOpenInMountedDrive(previewNode)}
+                    className="rounded-full border border-[#e4e4e7] bg-white px-3.5 py-2 text-[13px] font-medium text-[#222] transition hover:bg-[#f4f4f5] active:scale-[0.96] disabled:opacity-50"
+                  >
+                    {openingMounted
+                      ? "Opening…"
+                      : drive.mounted
+                        ? `Open in ${drive.drive_letter || "V"}:`
+                        : "Open in Mounted Drive"}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={closePreview}
@@ -1043,18 +1075,72 @@ export function HomePage({
                 </button>
               </div>
             </div>
-            <div className="flex min-h-0 flex-1 items-center justify-center bg-[#f7f7f8] p-6">
-              {previewBusy && !previewUrl ? (
-                <p className="text-[13px] text-[#888]">Streaming…</p>
-              ) : previewUrl ? (
+
+            <div className="flex min-h-[360px] flex-1 items-center justify-center bg-[#f7f7f8] p-4">
+              {previewBusy ? (
+                <p className="text-[13px] text-[#888]">Connecting stream…</p>
+              ) : previewError || previewKind === "unsupported" ? (
+                <div className="max-w-md rounded-2xl border border-[#e4e4e7] bg-white p-6 text-center shadow-sm">
+                  <p className="text-[15px] font-semibold text-[#1a1a1a]">
+                    {previewError
+                      ? "In-app preview failed"
+                      : "In-app preview isn’t supported for this file type"}
+                  </p>
+                  <p className="mt-2 text-[13px] text-[#666]">
+                    {previewError
+                      ? previewError
+                      : `Open “${previewNode?.name}” directly through your mounted Storbyte drive (${
+                          previewNode
+                            ? buildMountedDrivePath(drive.drive_letter, previewNode.virtual_path)
+                            : ""
+                        }).`}
+                  </p>
+                  {previewNode && (
+                    <button
+                      type="button"
+                      disabled={openingMounted}
+                      onClick={() => void handleOpenInMountedDrive(previewNode)}
+                      className="mt-4 rounded-full bg-black px-4 py-2 text-[13px] font-medium text-white transition hover:bg-[#222] active:scale-[0.96] disabled:opacity-50"
+                    >
+                      {drive.mounted
+                        ? `Open on ${drive.drive_letter || "V"}: Drive`
+                        : "Open via Mounted Drive"}
+                    </button>
+                  )}
+                </div>
+              ) : previewKind === "image" && previewUrl ? (
                 <img
                   src={previewUrl}
                   alt={preview?.name || "Preview"}
-                  className="max-h-[min(640px,70vh)] max-w-full object-contain"
+                  className="max-h-[min(680px,72vh)] max-w-full object-contain"
                   draggable={false}
                 />
+              ) : previewKind === "pdf" && streamTarget ? (
+                <iframe
+                  src={streamTarget.url}
+                  title={streamTarget.name}
+                  className="h-[min(700px,74vh)] w-full rounded-xl border border-[#e4e4e7] bg-white"
+                  onError={() =>
+                    setPreviewError("PDF viewer could not render this stream. Use the mounted drive fallback.")
+                  }
+                />
+              ) : previewKind === "video" && streamTarget ? (
+                <video
+                  key={streamTarget.url}
+                  src={streamTarget.url}
+                  controls
+                  autoPlay
+                  playsInline
+                  preload="metadata"
+                  className="max-h-[min(680px,72vh)] w-full rounded-xl bg-black"
+                  onError={() =>
+                    setPreviewError(
+                      "Video codec/container is not supported by the built-in player. Open it via your mounted drive instead.",
+                    )
+                  }
+                />
               ) : (
-                <p className="text-[13px] text-[#888]">No preview</p>
+                <p className="text-[13px] text-[#888]">No preview available</p>
               )}
             </div>
           </div>

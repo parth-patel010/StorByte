@@ -83,3 +83,13 @@ export type AppState = {
   accounts: AccountInfo[];
   drive: DriveStatus;
 };
+
+export type PreviewStreamTarget = {
+  url: string;
+  name: string;
+  mime_type: string;
+  size: number;
+  account_id: string;
+  virtual_path: string;
+  on_disk_bytes: number;
+};

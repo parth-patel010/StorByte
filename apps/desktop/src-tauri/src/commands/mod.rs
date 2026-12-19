@@ -104,6 +104,22 @@ pub fn read_file_preview(
 }
 
 #[tauri::command]
+pub fn get_preview_stream_url(
+    state: State<'_, AppState>,
+    virtual_path: String,
+) -> Result<crate::preview_stream::PreviewStreamTarget, String> {
+    state.create_preview_stream(&virtual_path).map_err(map_err)
+}
+
+#[tauri::command]
+pub fn open_in_mounted_drive(
+    state: State<'_, AppState>,
+    virtual_path: String,
+) -> Result<String, String> {
+    state.open_in_mounted_drive(&virtual_path).map_err(map_err)
+}
+
+#[tauri::command]
 pub fn create_storbyte_link_desktop(
     state: State<'_, AppState>,
     virtual_path: String,

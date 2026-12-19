@@ -1,5 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { AccountInfo, AppSettings, AppState, DriveStatus, FilePreview, NodeInfo } from "../types";
+import type {
+  AccountInfo,
+  AppSettings,
+  AppState,
+  DriveStatus,
+  FilePreview,
+  NodeInfo,
+  PreviewStreamTarget,
+} from "../types";
 
 export async function getAppState(): Promise<AppState> {
   return invoke("get_app_state");
@@ -95,6 +103,16 @@ export async function readFilePreview(
     virtualPath,
     maxBytes: maxBytes ?? null,
   });
+}
+
+export async function getPreviewStreamUrl(
+  virtualPath: string,
+): Promise<PreviewStreamTarget> {
+  return invoke("get_preview_stream_url", { virtualPath });
+}
+
+export async function openInMountedDrive(virtualPath: string): Promise<string> {
+  return invoke("open_in_mounted_drive", { virtualPath });
 }
 
 export async function createStorbyteLink(virtualPath: string, destDir: string): Promise<string> {
