@@ -33,7 +33,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.NewRouter(pool),
+		Handler:           httpapi.NewRouter(pool, httpapi.NewDevTokenAuthenticator(cfg.DevAuthToken, cfg.DevAuthUserID)),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
