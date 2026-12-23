@@ -2,6 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum UploadPlacement {
@@ -98,7 +101,12 @@ pub fn save_settings(settings: &AppSettings) -> anyhow::Result<()> {
 
 pub fn apply_patch(mut current: AppSettings, patch: SettingsPatch) -> AppSettings {
     if let Some(v) = patch.drive_letter {
-        current.drive_letter = v.chars().next().unwrap_or('V').to_ascii_uppercase().to_string();
+        current.drive_letter = v
+            .chars()
+            .next()
+            .unwrap_or('V')
+            .to_ascii_uppercase()
+            .to_string();
     }
     if let Some(v) = patch.zero_bit_export {
         current.zero_bit_export = v;
@@ -132,7 +140,10 @@ pub fn google_client_id() -> String {
 }
 
 pub fn google_client_secret() -> String {
-    runtime_or_embedded_obf("GOOGLE_CLIENT_SECRET", option_env!("GOOGLE_CLIENT_SECRET_OBF"))
+    runtime_or_embedded_obf(
+        "GOOGLE_CLIENT_SECRET",
+        option_env!("GOOGLE_CLIENT_SECRET_OBF"),
+    )
 }
 
 /// Prefer process env / optional `.env`, then XOR-decoded compile-time embed.

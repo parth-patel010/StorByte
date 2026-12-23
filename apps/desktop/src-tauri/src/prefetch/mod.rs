@@ -4,6 +4,9 @@ use crate::stream_seal::{prefetch_base_window, prefetch_grow_after, prefetch_max
 use parking_lot::Mutex;
 use std::collections::HashMap;
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug, Default)]
 pub struct PrefetchEngine {
     state: Mutex<HashMap<String, FileState>>,

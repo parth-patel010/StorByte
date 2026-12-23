@@ -1,6 +1,11 @@
+use std::fs;
+
 use anyhow::Result;
 
-use super::{create_link_for_virtual_path, read_storbyte_link, resolve_link_virtual_path};
+use super::{
+    create_link_for_virtual_path, link_from_node, read_storbyte_link, resolve_link_virtual_path,
+    write_storbyte_link,
+};
 use crate::metadata::{AccountRow, MetadataDb};
 
 const ACCOUNT_ID: &str = "account-a";
@@ -97,5 +102,84 @@ fn reports_when_the_indexed_account_is_disconnected() -> Result<()> {
     let link = read_storbyte_link(&path)?;
     let error = resolve_link_virtual_path(&db, &link).unwrap_err();
     assert!(error.to_string().contains("disconnected"), "{error}");
+    Ok(())
+}
+
+#[test]
+fn preserves_all_fields_through_a_write_and_read() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let link = link_from_node(
+        ACCOUNT_ID,
+        REMOTE_ID,
+        "report.txt",
+        32,
+        Some("text/plain".into()),
+        SAVED_PATH,
+    );
+    let path = write_storbyte_link(dir.path(), &link)?;
+    let read = read_storbyte_link(&path)?;
+    assert_eq!(read.v, 1);
+    assert_eq!(read.app, "Storbyte");
+    assert_eq!(read.account_id, ACCOUNT_ID);
+    assert_eq!(read.remote_id, REMOTE_ID);
+    assert_eq!(read.name, "report.txt");
+    assert_eq!(read.size, 32);
+    assert_eq!(read.mime.as_deref(), Some("text/plain"));
+    assert_eq!(read.virtual_path, SAVED_PATH);
+    Ok(())
+}
+
+#[test]
+fn replaces_characters_windows_forbids_in_filenames() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let name = r#"a<b>c:d"e/f\g|h?i*j"#;
+    let link = link_from_node(ACCOUNT_ID, REMOTE_ID, name, 0, None, SAVED_PATH);
+    let path = write_storbyte_link(dir.path(), &link)?;
+    assert_eq!(path, dir.path().join("a_b_c_d_e_f_g_h_i_j.storbytelink"));
+    Ok(())
+}
+
+#[test]
+fn fails_to_read_a_missing_link_file() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let result = read_storbyte_link(&dir.path().join("missing.storbytelink"));
+    assert!(result.is_err());
+    Ok(())
+}
+
+#[test]
+fn fails_to_read_invalid_json() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("broken.storbytelink");
+    fs::write(&path, "not json")?;
+    assert!(read_storbyte_link(&path).is_err());
+    Ok(())
+}
+
+#[test]
+fn refuses_to_link_a_path_that_is_not_indexed() -> Result<()> {
+    let (dir, db, _) = fixture()?;
+    let error = create_link_for_virtual_path(&db, MOVED_PATH, dir.path()).unwrap_err();
+    assert!(error.to_string().contains("path not found"), "{error}");
+    Ok(())
+}
+
+#[test]
+fn refuses_to_link_a_directory() -> Result<()> {
+    let (dir, db, _) = fixture()?;
+    db.insert_node(
+        None,
+        "Folder",
+        r"\Folder",
+        true,
+        0,
+        None,
+        "remote-folder",
+        ACCOUNT_ID,
+        None,
+        None,
+    )?;
+    let error = create_link_for_virtual_path(&db, r"\Folder", dir.path()).unwrap_err();
+    assert!(error.to_string().contains("directory"), "{error}");
     Ok(())
 }

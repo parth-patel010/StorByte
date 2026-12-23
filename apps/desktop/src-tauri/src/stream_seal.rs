@@ -134,4 +134,33 @@ mod tests {
         let back = unseal_copy("file", 3, &enc);
         assert_eq!(&back[..], &plain[..]);
     }
+
+    #[test]
+    fn remaining_tunables_match_expected() {
+        assert_eq!(prefetch_grow_after(), 3);
+        assert_eq!(prefetch_inflight_cap(), 4);
+    }
+
+    #[test]
+    fn the_wrong_file_or_block_does_not_recover_the_data() {
+        let plain = b"hello-stream-block";
+        let enc = seal_copy("file", 3, plain);
+        assert_ne!(&unseal_copy("other", 3, &enc)[..], &plain[..]);
+        assert_ne!(&unseal_copy("file", 4, &enc)[..], &plain[..]);
+    }
+
+    #[test]
+    fn sealing_in_place_twice_restores_the_data() {
+        let mut data = b"hello-stream-block".to_vec();
+        seal_block_bytes("file", 0, &mut data);
+        assert_ne!(&data[..], b"hello-stream-block");
+        seal_block_bytes("file", 0, &mut data);
+        assert_eq!(&data[..], b"hello-stream-block");
+    }
+
+    #[test]
+    fn handles_empty_input() {
+        assert!(seal_copy("file", 0, &[]).is_empty());
+        assert!(unseal_copy("file", 0, &[]).is_empty());
+    }
 }
