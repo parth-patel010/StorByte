@@ -35,7 +35,7 @@ func TestHealth(t *testing.T) {
 				cancel()
 			}
 			req := httptest.NewRequest(http.MethodGet, "/health", nil).WithContext(ctx)
-			handler := NewRouter(nil)
+			handler := NewRouter(nil, nil)
 			pings := 0
 			if tt.withPool {
 				r := &Router{mux: http.NewServeMux(), pool: pingFunc(func(got context.Context) error {
@@ -96,14 +96,11 @@ func TestHealth(t *testing.T) {
 }
 
 func TestPhaseOneStubRoutes(t *testing.T) {
-	handler := NewRouter(nil)
+	handler := NewRouter(nil, nil)
 	for _, tt := range []struct{ method, path string }{
 		{http.MethodPost, "/auth/register"},
 		{http.MethodPost, "/auth/login"},
 		{http.MethodGet, "/user"},
-		{http.MethodGet, "/devices"},
-		{http.MethodPost, "/devices"},
-		{http.MethodDelete, "/devices/test-device"},
 		{http.MethodGet, "/license"},
 		{http.MethodPost, "/license/activate"},
 	} {
@@ -128,7 +125,7 @@ func TestPhaseOneStubRoutes(t *testing.T) {
 }
 
 func TestRouterDispatch(t *testing.T) {
-	handler := NewRouter(nil)
+	handler := NewRouter(nil, nil)
 	for _, tt := range []struct {
 		method, path string
 		status       int
